@@ -131,7 +131,7 @@ The following features are switched on or off with CMake options, for example `c
 | Directory | Content |
 | --- | --- |
 | `src` | The source code, `src/opl3` holds the third-party OPL3 emulator |
-| `dist` | Desktop file, icon and manual page |
+| `dist` | Desktop file, AppStream metadata, icon and manual page |
 | `doc` | The history of Wolf4SDL |
 | `tools` | `gen_layouts.py`, which generates `src/layouts_gen.cpp` and `src/layouts_gen.h`, and the old headers it reads |
 
