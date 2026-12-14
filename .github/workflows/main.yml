@@ -25,7 +25,7 @@ jobs:
       matrix:
         config:
           - name: Linux GCC
-            os: ubuntu-latest
+            os: ubuntu-26.04
             compiler: gcc
             shell: bash
             extra-options: -DWARNINGS_AS_ERRORS=ON
