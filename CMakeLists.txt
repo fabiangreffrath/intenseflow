@@ -5,7 +5,7 @@ set(X_VCPKG_APPLOCAL_DEPS_INSTALL ON)
 
 project(
     "Intenseflow"
-    VERSION 2026.11.21
+    VERSION 2026.12.14
     LANGUAGES C CXX
 )
 

@@ -51,6 +51,16 @@
   </content_rating>
 
   <releases>
+    <release version="2026.12.14" date="2026-12-14">
+      <description>
+        <p>Port to SDL3.</p>
+        <ul>
+          <li>Uses SDL3 and no longer needs SDL2_mixer</li>
+          <li>Fixed a crash on exit with some OpenGL drivers</li>
+          <li>Fixed distorted PC speaker sound</li>
+        </ul>
+      </description>
+    </release>
     <release version="2026.11.21" date="2026-11-21">
       <description>
         <p>First release under the name Intenseflow, the successor of Wolf4SDL.</p>
