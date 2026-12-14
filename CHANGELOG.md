@@ -1,3 +1,29 @@
+# Unreleased
+
+## SDL3
+
+- Ported from SDL2 to SDL3, tested with SDL 3.2.30. On Windows, `SDL3.dll`
+  replaces `SDL2.dll`.
+- Dropped the SDL2_mixer dependency. The digitized sounds, the OPL music and the
+  PC speaker are now mixed directly with the same channel layout and panning as
+  before.
+
+## Packaging
+
+- Added an AppStream metainfo file, which is installed to
+  `share/metainfo`.
+- Renamed the desktop file to `io.github.fabiangreffrath.intenseflow.desktop`
+  and set `StartupWMClass` in it.
+
+## Fixes
+
+- Fixed possible distortion of the PC speaker sound when it is played together
+  with loud digitized sounds.
+- Mouse wheel events are ignored while the window has no focus. They used to
+  generate wrong key presses.
+- Fixed a crash on exit with some OpenGL drivers. The video resources are now
+  destroyed and SDL is shut down before the process exits.
+
 # 2026.11.21 (2026-11-21)
 
 This is the first release under the new name *Intenseflow*. The last Wolf4SDL release is `20251124`.
