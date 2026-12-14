@@ -28,7 +28,6 @@
 //
 
 #include "wl_def.h"
-#include <SDL_mixer.h>
 #include "opl3.h"
 
 #define ORIGSAMPLERATE 7042
@@ -42,12 +41,32 @@ typedef struct
     uint32_t length;
 } digiinfo;
 
-static Mix_Chunk SoundChunks[STARTMUSIC - STARTDIGISOUNDS] = {{0}};
+typedef struct
+{
+    Uint8 *abuf;
+    Uint32 alen;
+} digichunk;
+
+typedef struct
+{
+    const digichunk *chunk;
+    Uint32 offset; // in bytes
+    Uint32 started;
+    int left, right; // gain, 0 to PAN_MAX
+} digichannel;
+
+#define PAN_MAX 255
+#define RESERVED_CHANNELS 2 // player and boss weapon sounds
+
+static digichunk SoundChunks[STARTMUSIC - STARTDIGISOUNDS] = {{0}};
+static digichannel digichannels[NUM_DIGI_CHANNELS];
+static Uint32 playcounter;
+static SDL_AudioDeviceID audiodev;
 
 // [DenisBelmondo] backport ecwolf/k1n9_duk3 fixes
 SDL_mutex *audioMutex;
 
-globalsoundpos channelSoundPos[MIX_CHANNELS];
+globalsoundpos channelSoundPos[NUM_DIGI_CHANNELS];
 
 //      Global variables
         boolean         AdLibPresent,
@@ -260,6 +279,32 @@ static void SDL_PCMixCallback(void *udata, Uint8 *stream, int len)
     }
 }
 
+// Stops the channel and notifies the sound position tracking.
+static void HaltDigiChannel(const int channel)
+{
+    if (digichannels[channel].chunk)
+    {
+        digichannels[channel].chunk = NULL;
+        channelSoundPos[channel].valid = 0;
+    }
+}
+
+// Returns an idle general channel, or else the one playing the longest.
+static int FindDigiChannel(void)
+{
+    int oldest = -1;
+
+    for (int i = RESERVED_CHANNELS; i < NUM_DIGI_CHANNELS; i++)
+    {
+        if (!digichannels[i].chunk)
+            return i;
+        if (oldest == -1 || digichannels[i].started < digichannels[oldest].started)
+            oldest = i;
+    }
+
+    return oldest;
+}
+
 void
 SD_StopDigitized(void)
 {
@@ -276,7 +321,10 @@ SD_StopDigitized(void)
             SDL_PCStopSound();
             break;
         case sds_SoundBlaster:
-            Mix_HaltChannel(-1);
+            SDL_LockMutex(audioMutex);
+            for (int i = 0; i < NUM_DIGI_CHANNELS; i++)
+                HaltDigiChannel(i);
+            SDL_UnlockMutex(audioMutex);
             break;
         default:
             break;
@@ -287,11 +335,7 @@ int SD_GetChannelForDigi(int which)
 {
     if(DigiChannel[which] != -1) return DigiChannel[which];
 
-    int channel = Mix_GroupAvailable(1);
-    if(channel == -1) channel = Mix_GroupOldest(1);
-    if(channel == -1)           // All sounds stopped in the meantime?
-        return Mix_GroupAvailable(1);
-    return channel;
+    return FindDigiChannel();
 }
 
 void SD_SetPosition(int channel, int leftpos, int rightpos)
@@ -303,8 +347,10 @@ void SD_SetPosition(int channel, int leftpos, int rightpos)
     switch (DigiMode)
     {
         case sds_SoundBlaster:
-            Mix_SetPanning(channel, ((15 - leftpos) << 4) + 15,
-                ((15 - rightpos) << 4) + 15);
+            SDL_LockMutex(audioMutex);
+            digichannels[channel].left = ((15 - leftpos) << 4) + 15;
+            digichannels[channel].right = ((15 - rightpos) << 4) + 15;
+            SDL_UnlockMutex(audioMutex);
             break;
         default:
             break;
@@ -344,9 +390,7 @@ void SD_PrepareSound(int which)
       Quit("SDL_ConvertAudio: %s\n", SDL_GetError());
     }
 
-    Mix_Chunk *const chunk = &SoundChunks[which];
-    chunk->allocated = 1;
-    chunk->volume = MIX_MAX_VOLUME;
+    digichunk *const chunk = &SoundChunks[which];
     chunk->abuf = cvt.buf;
     chunk->alen = cvt.len_cvt;
 }
@@ -359,30 +403,32 @@ int SD_PlayDigitized(word which,int leftpos,int rightpos)
     if (which >= NumDigi)
         Quit("SD_PlayDigitized: bad sound number %i", which);
 
-    int channel = SD_GetChannelForDigi(which);
+    SDL_LockMutex(audioMutex);
+
+    const int channel = SD_GetChannelForDigi(which);
+    digichannel *const ch = &digichannels[channel];
+
+    HaltDigiChannel(channel);
+    ch->left = ch->right = PAN_MAX;
     SD_SetPosition(channel, leftpos,rightpos);
 
     DigiPlaying = true;
 
-    Mix_Chunk *sample = &SoundChunks[which];
+    const digichunk *const sample = &SoundChunks[which];
     if (sample->abuf == NULL)
     {
+        SDL_UnlockMutex(audioMutex);
         printf("SoundChunks[%i] is NULL!\n", which);
         return 0;
     }
 
-    if(Mix_PlayChannel(channel, sample, 0) == -1)
-    {
-        printf("Unable to play sound: %s\n", Mix_GetError());
-        return 0;
-    }
+    ch->chunk = sample;
+    ch->offset = 0;
+    ch->started = playcounter++;
+
+    SDL_UnlockMutex(audioMutex);
 
     return channel;
-}
-
-void SD_ChannelFinished(int channel)
-{
-    channelSoundPos[channel].valid = 0;
 }
 
 void
@@ -781,6 +827,46 @@ void SDL_IMFMusicPlayer(void *udata, Uint8 *stream, int len)
     }
 }
 
+// Adds all playing digitized sounds, panned and clipped, to the 16-bit stereo stream.
+static void MixDigiChannels(Sint16 *const out, const int frames)
+{
+    SDL_LockMutex(audioMutex);
+
+    for (int i = 0; i < NUM_DIGI_CHANNELS; i++)
+    {
+        digichannel *const ch = &digichannels[i];
+        if (!ch->chunk)
+            continue;
+
+        const Sint16 *const src = (const Sint16 *)(void *)(ch->chunk->abuf + ch->offset);
+        const int remaining = (ch->chunk->alen - ch->offset) / 4;
+        const int n = remaining < frames ? remaining : frames;
+
+        for (int j = 0; j < n; j++)
+        {
+            const int l = out[2 * j] + src[2 * j] * ch->left / PAN_MAX;
+            const int r = out[2 * j + 1] + src[2 * j + 1] * ch->right / PAN_MAX;
+            out[2 * j] = SDL_clamp(l, SDL_MIN_SINT16, SDL_MAX_SINT16);
+            out[2 * j + 1] = SDL_clamp(r, SDL_MIN_SINT16, SDL_MAX_SINT16);
+        }
+
+        ch->offset += n * 4;
+        if (n == remaining)
+            HaltDigiChannel(i);
+    }
+
+    SDL_UnlockMutex(audioMutex);
+}
+
+// Renders OPL music, digitized sounds and the PC speaker into one stream.
+static void SDLCALL MixAudio(void *udata, Uint8 *stream, int len)
+{
+    memset(stream, 0, len);
+    SDL_IMFMusicPlayer(udata, stream, len);
+    MixDigiChannels((Sint16 *)(void *)stream, len / 4);
+    SDL_PCMixCallback(udata, stream, len);
+}
+
 static int GetSliceSize(void)
 {
   int limit, n;
@@ -826,16 +912,25 @@ SD_Startup(void)
         return;
     }
 
-    if (Mix_OpenAudioDevice(param_samplerate, AUDIO_S16SYS, 2, GetSliceSize(), NULL,
-                            SDL_AUDIO_ALLOW_FREQUENCY_CHANGE) < 0)
+    SDL_AudioSpec want, have;
+    SDL_zero(want);
+    want.freq = param_samplerate;
+    want.format = AUDIO_S16SYS;
+    want.channels = 2;
+    want.samples = GetSliceSize();
+    want.callback = MixAudio;
+
+    audiodev = SDL_OpenAudioDevice(NULL, 0, &want, &have,
+                                   SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+    if (!audiodev)
     {
-        printf("Unable to open audio: %s\n", Mix_GetError());
+        printf("Unable to open audio: %s\n", SDL_GetError());
         return;
     }
 
-    Mix_QuerySpec(&param_samplerate, &mix_format, &mix_channels);
-    Mix_ReserveChannels(2);  // reserve player and boss weapon channels
-    Mix_GroupChannels(2, MIX_CHANNELS-1, 1); // group remaining channels
+    param_samplerate = have.freq;
+    mix_format = have.format;
+    mix_channels = have.channels;
 
     // Init music
 
@@ -843,20 +938,17 @@ SD_Startup(void)
 
     OPL3_Reset(&oplChip, param_samplerate);
 
-    Mix_HookMusic(SDL_IMFMusicPlayer, 0);
-    Mix_ChannelFinished(SD_ChannelFinished);
     AdLibPresent = true;
     SoundBlasterPresent = true;
 
     alTimeCount = 0;
 
-    // Add PC speaker sound mixer
-    Mix_SetPostMix(SDL_PCMixCallback, NULL);
-
     SD_SetSoundMode(sdm_Off);
     SD_SetMusicMode(smm_Off);
 
     SDL_SetupDigi();
+
+    SDL_PauseAudioDevice(audiodev, 0);
 
     SD_Started = true;
 }
@@ -875,6 +967,12 @@ SD_Shutdown(void)
 
     SD_MusicOff();
     SD_StopSound();
+
+    if (audiodev)
+    {
+        SDL_CloseAudioDevice(audiodev);
+        audiodev = 0;
+    }
 
     // [DenisBelmondo] backport ecwolf/k1n9_duk3 fixes
     if (audioMutex)

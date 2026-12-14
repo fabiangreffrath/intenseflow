@@ -2,7 +2,6 @@
 
 #include <math.h>
 #include "wl_def.h"
-#include <SDL_mixer.h>
 
 #ifdef MYPROFILE
 #include <TIME.H>
@@ -192,7 +191,7 @@ void UpdateSoundLoc(void)
         SD_SetPosition(leftchannel,rightchannel);
     }*/
 
-    for(int i = 0; i < MIX_CHANNELS; i++)
+    for(int i = 0; i < NUM_DIGI_CHANNELS; i++)
     {
         if(channelSoundPos[i].valid)
         {
