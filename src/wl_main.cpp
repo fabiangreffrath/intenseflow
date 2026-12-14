@@ -722,6 +722,9 @@ void ShutdownId (void)
     IN_Shutdown ();
     VW_Shutdown ();
     CA_Shutdown ();
+
+    // Quit SDL here, because an atexit handler would run after the GL driver is gone.
+    SDL_Quit();
 }
 
 

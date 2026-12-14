@@ -72,7 +72,16 @@ CASSERT(lengthof(sodpal) == 256)
 
 void	VL_Shutdown (void)
 {
-	//VL_SetTextMode ();
+	SDL_DestroySurface(screenBuffer);
+	SDL_DestroySurface(screen);
+	screenBuffer = screen = curSurface = NULL;
+
+	SDL_DestroyTexture(texture);
+	SDL_DestroyRenderer(renderer);
+	SDL_DestroyWindow(window);
+	texture = NULL;
+	renderer = NULL;
+	window = NULL;
 }
 
 
