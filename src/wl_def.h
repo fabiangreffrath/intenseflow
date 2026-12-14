@@ -13,7 +13,7 @@
 #	include <string.h>
 #	include <stdarg.h>
 #endif
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 #if !defined O_BINARY
 #	define O_BINARY 0
@@ -969,13 +969,13 @@ static inline fixed FixedMul(fixed a, fixed b)
 #endif
 #define DEMOCOND_SDL                   (!DEMOCOND_ORIG)
 
-#define GetTicks() ((SDL_GetTicks()*7)/100)
+#define GetTicks() (((Uint32)SDL_GetTicks()*7)/100)
 
 #define ISPOINTER(x) ((((uintptr_t)(x)) & ~0xffff) != 0)
 
 #define CHECKMALLOCRESULT(x) if(!(x)) Quit("Out of memory at %s:%i", __FILE__, __LINE__)
 
-#ifdef _WIN32
+#ifdef _MSC_VER
     #define strcasecmp stricmp
     #define strncasecmp strnicmp
     #define snprintf _snprintf

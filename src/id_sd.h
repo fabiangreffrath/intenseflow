@@ -119,7 +119,7 @@ extern  SMMode          MusicMode;
 extern  int             DigiMap[];
 extern  int             DigiChannel[];
 
-#define GetTimeCount()  ((SDL_GetTicks()*7)/100)
+#define GetTimeCount()  (((Uint32)SDL_GetTicks()*7)/100)
 
 inline void Delay(int wolfticks)
 {

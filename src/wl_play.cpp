@@ -338,7 +338,7 @@ void PollMouseMove (void)
 {
     int mousexmove, mouseymove;
 
-    SDL_GetRelativeMouseState(&mousexmove, &mouseymove);
+    GetRelativeMouseState(&mousexmove, &mouseymove);
 
     // [FG] no sensitivity means no movement
     if (mouseadjustment)

@@ -224,7 +224,7 @@ void FreeLatchMem()
     int i;
     for(i = 0; i < 2 + LATCHPICS_LUMP_END - LATCHPICS_LUMP_START; i++)
     {
-        SDL_FreeSurface(latchpics[i]);
+        SDL_DestroySurface(latchpics[i]);
         latchpics[i] = NULL;
     }
 }
@@ -246,16 +246,16 @@ void LoadLatchMem (void)
 //
 // tile 8s
 //
-    surf = SDL_CreateRGBSurface(0, 8*8,
-        ((NUMTILE8 + 7) / 8) * 8, 8, 0, 0, 0, 0);
+    surf = SDL_CreateSurface(8*8, ((NUMTILE8 + 7) / 8) * 8,
+        SDL_PIXELFORMAT_INDEX8);
     if(surf == NULL)
     {
         Quit("Unable to create surface for tiles!");
     }
-    SDL_Palette *pal = SDL_AllocPalette(256);
+    SDL_Palette *pal = SDL_CreatePalette(256);
     SDL_SetPaletteColors(pal, gamepal, 0, 256);
     SDL_SetSurfacePalette(surf, pal);
-    SDL_FreePalette(pal);
+    SDL_DestroyPalette(pal);
 
 	latchpics[0] = surf;
 	CA_CacheGrChunk (STARTTILE8);
@@ -283,15 +283,15 @@ void LoadLatchMem (void)
 
 		width = pictable[i-STARTPICS].width;
 		height = pictable[i-STARTPICS].height;
-		surf = SDL_CreateRGBSurface(0, width, height, 8, 0, 0, 0, 0);
+		surf = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_INDEX8);
         if(surf == NULL)
         {
             Quit("Unable to create surface for picture!");
         }
-        SDL_Palette *pal = SDL_AllocPalette(256);
+        SDL_Palette *pal = SDL_CreatePalette(256);
         SDL_SetPaletteColors(pal, gamepal, 0, 256);
         SDL_SetSurfacePalette(surf, pal);
-        SDL_FreePalette(pal);
+        SDL_DestroyPalette(pal);
 
 		latchpics[2+i-start] = surf;
 		CA_CacheGrChunk (i);
@@ -429,9 +429,10 @@ boolean FizzleFade (SDL_Surface *source, int x1, int y1,
                     //
 
                         byte col = *(srcptr + (y1 + y) * source->pitch + x1 + x);
-                        uint32_t fullcol = SDL_MapRGB(screen->format, curpal[col].r, curpal[col].g, curpal[col].b);
-                        memcpy(destptr + (y1 + y) * screen->pitch + (x1 + x) * screen->format->BytesPerPixel,
-                            &fullcol, screen->format->BytesPerPixel);
+                        const uint32_t fullcol = SDL_MapSurfaceRGB(screen, curpal[col].r, curpal[col].g, curpal[col].b);
+                        const int bpp = SDL_BYTESPERPIXEL(screen->format);
+                        memcpy(destptr + (y1 + y) * screen->pitch + (x1 + x) * bpp,
+                            &fullcol, bpp);
 
                     if(rndval == 0)		// entire sequence has been completed
                         goto finished;

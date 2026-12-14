@@ -164,7 +164,7 @@ static void SetShowCursor(boolean show)
    // When the cursor is hidden, grab the input.
    // Relative mode implicitly hides the cursor.
 
-   SDL_SetRelativeMouseMode(show ? SDL_FALSE : SDL_TRUE);
+   SDL_SetWindowRelativeMouseMode(window, !show);
    SDL_GetRelativeMouseState(NULL, NULL);
 }
 
@@ -198,6 +198,27 @@ void IN_UpdateGrab(void)
    }
 
    currently_grabbed = grab;
+}
+
+// Returns the whole-pixel mouse motion since the last call and carries the fraction over.
+Uint32 GetRelativeMouseState(int *x, int *y)
+{
+    static float xrest, yrest;
+    float fx, fy;
+
+    const Uint32 buttons = SDL_GetRelativeMouseState(&fx, &fy);
+    fx += xrest;
+    fy += yrest;
+
+    const int ix = (int)fx;
+    const int iy = (int)fy;
+    xrest = fx - ix;
+    yrest = fy - iy;
+
+    if (x) *x = ix;
+    if (y) *y = iy;
+
+    return buttons;
 }
 
 static unsigned int mouse_button_state = 0;
@@ -242,11 +263,11 @@ static void I_HandleMouseEvent(SDL_Event *sdlevent)
 {
     switch (sdlevent->type)
     {
-        case SDL_MOUSEBUTTONDOWN:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
             UpdateMouseButtonState(sdlevent->button.button, true);
             break;
 
-        case SDL_MOUSEBUTTONUP:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
             UpdateMouseButtonState(sdlevent->button.button, false);
             break;
 
@@ -275,13 +296,13 @@ void IN_GetJoyDelta(int *dx,int *dy)
         return;
     }
 
-    SDL_JoystickUpdate();
-    int x = SDL_JoystickGetAxis(Joystick, 0) >> 8;
-    int y = SDL_JoystickGetAxis(Joystick, 1) >> 8;
+    SDL_UpdateJoysticks();
+    int x = SDL_GetJoystickAxis(Joystick, 0) >> 8;
+    int y = SDL_GetJoystickAxis(Joystick, 1) >> 8;
 
     if(param_joystickhat != -1)
     {
-        uint8_t hatState = SDL_JoystickGetHat(Joystick, param_joystickhat);
+        uint8_t hatState = SDL_GetJoystickHat(Joystick, param_joystickhat);
         if(hatState & SDL_HAT_RIGHT)
             x += 127;
         else if(hatState & SDL_HAT_LEFT)
@@ -317,9 +338,9 @@ void IN_GetJoyFineDelta(int *dx, int *dy)
         return;
     }
 
-    SDL_JoystickUpdate();
-    int x = SDL_JoystickGetAxis(Joystick, 0);
-    int y = SDL_JoystickGetAxis(Joystick, 1);
+    SDL_UpdateJoysticks();
+    int x = SDL_GetJoystickAxis(Joystick, 0);
+    int y = SDL_GetJoystickAxis(Joystick, 1);
 
     if(x < -128) x = -128;
     else if(x > 127) x = 127;
@@ -343,11 +364,11 @@ int IN_JoyButtons()
 {
     if(!Joystick) return 0;
 
-    SDL_JoystickUpdate();
+    SDL_UpdateJoysticks();
 
     int res = 0;
     for(int i = 0; i < JoyNumButtons && i < 32; i++)
-        res |= SDL_JoystickGetButton(Joystick, i) << i;
+        res |= SDL_GetJoystickButton(Joystick, i) << i;
     return res;
 }
 
@@ -356,11 +377,11 @@ boolean IN_JoyPresent()
     return Joystick != NULL;
 }
 
-static void HandleWindowEvent(SDL_WindowEvent *event)
+static void HandleWindowEvent(const SDL_Event *event)
 {
-    switch (event->event)
+    switch (event->type)
     {
-        case SDL_WINDOWEVENT_RESIZED:
+        case SDL_EVENT_WINDOW_RESIZED:
             if (!fullscreen)
             {
                 SDL_GetWindowSize(window, &window_w, &window_h);
@@ -369,12 +390,12 @@ static void HandleWindowEvent(SDL_WindowEvent *event)
 
         // Don't render the screen when the window is minimized:
 
-        case SDL_WINDOWEVENT_MINIMIZED:
+        case SDL_EVENT_WINDOW_MINIMIZED:
             screenvisible = false;
             break;
 
-        case SDL_WINDOWEVENT_MAXIMIZED:
-        case SDL_WINDOWEVENT_RESTORED:
+        case SDL_EVENT_WINDOW_MAXIMIZED:
+        case SDL_EVENT_WINDOW_RESTORED:
             screenvisible = true;
             break;
 
@@ -384,11 +405,11 @@ static void HandleWindowEvent(SDL_WindowEvent *event)
         // is removed if we lose focus (such as a popup window appearing),
         // and we dont move the mouse around if we aren't focused either.
 
-        case SDL_WINDOWEVENT_FOCUS_GAINED:
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
             window_focused = true;
             break;
 
-        case SDL_WINDOWEVENT_FOCUS_LOST:
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
             window_focused = false;
             break;
 
@@ -399,32 +420,32 @@ static void HandleWindowEvent(SDL_WindowEvent *event)
     IN_UpdateGrab();
 }
 
-static boolean ToggleFullScreenKeyShortcut(SDL_Keysym *sym)
+static boolean ToggleFullScreenKeyShortcut(const SDL_KeyboardEvent *key)
 {
-    Uint16 flags = (KMOD_LALT | KMOD_RALT);
-#if defined(__MACOSX__)
-    flags |= (KMOD_LGUI | KMOD_RGUI);
+    Uint16 flags = (SDL_KMOD_LALT | SDL_KMOD_RALT);
+#if defined(SDL_PLATFORM_MACOS)
+    flags |= (SDL_KMOD_LGUI | SDL_KMOD_RGUI);
 #endif
-    return (sym->scancode == SDL_SCANCODE_RETURN ||
-            sym->scancode == SDL_SCANCODE_KP_ENTER) && (sym->mod & flags) != 0;
+    return (key->scancode == SDL_SCANCODE_RETURN ||
+            key->scancode == SDL_SCANCODE_KP_ENTER) && (key->mod & flags) != 0;
 }
 
 static void I_ToggleFullScreen(void)
 {
-    unsigned int flags = 0;
-
     fullscreen = !fullscreen;
 
     if (fullscreen)
     {
         SDL_GetWindowSize(window, &window_w, &window_h);
-        flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     }
 
-    SDL_SetWindowFullscreen(window, flags);
+    SDL_SetWindowFullscreen(window, fullscreen);
 
     if (!fullscreen)
     {
+        // Leaving fullscreen is asynchronous on some platforms.
+        SDL_SyncWindow(window);
+
         if (!window_w || !window_h)
         {
             window_w = screenWidth;
@@ -440,8 +461,9 @@ static inline void mwheelkey (int type)
 {
     SDL_Event event;
 
+    SDL_zero(event);
     event.type = type;
-    event.key.keysym.sym = mwheelsym;
+    event.key.key = mwheelsym;
     SDL_PushEvent(&event);
 
     mwheelsym = 0;
@@ -452,37 +474,38 @@ static void processEvent(SDL_Event *event)
     switch (event->type)
     {
         // exit if the window is closed
-        case SDL_QUIT:
+        case SDL_EVENT_QUIT:
             Quit(NULL);
 
         // [FG] map mouse wheel to key presses
-        case SDL_MOUSEWHEEL:
+        case SDL_EVENT_MOUSE_WHEEL:
         {
-            if (MousePresent && window_focused)
+            if (!MousePresent || !window_focused)
+                break;
+
+            if (event->wheel.y > 0)
             {
-                if (event->wheel.y > 0)
-                {
-                    mwheelsym = KEYD_MWHEELUP;
-                }
-                else
-                {
-                    mwheelsym = KEYD_MWHEELDOWN;
-                }
-                // [FG] fake key press event
-                event->key.keysym.sym = mwheelsym;
+                mwheelsym = KEYD_MWHEELUP;
             }
+            else
+            {
+                mwheelsym = KEYD_MWHEELDOWN;
+            }
+            // [FG] fake key press event
+            SDL_zero(event->key);
+            event->key.key = mwheelsym;
         } // [FG] fall through
 
         // check for keypresses
-        case SDL_KEYDOWN:
+        case SDL_EVENT_KEY_DOWN:
         {
-            if (ToggleFullScreenKeyShortcut(&event->key.keysym))
+            if (ToggleFullScreenKeyShortcut(&event->key))
             {
                 I_ToggleFullScreen();
                 return;
             }
 
-            LastScan = event->key.keysym.sym;
+            LastScan = event->key.key;
             SDL_Keymod mod = SDL_GetModState();
             if(Keyboard[sc_Alt])
             {
@@ -496,7 +519,7 @@ static void processEvent(SDL_Event *event)
             else if(LastScan == SDLK_RCTRL) LastScan = SDLK_LCTRL;
             else
             {
-                if((mod & KMOD_NUM) == 0)
+                if((mod & SDL_KMOD_NUM) == 0)
                 {
                     switch(LastScan)
                     {
@@ -512,7 +535,7 @@ static void processEvent(SDL_Event *event)
             if(sym >= 'a' && sym <= 'z')
                 sym -= 32;  // convert to uppercase
 
-            if(mod & (KMOD_SHIFT | KMOD_CAPS))
+            if(mod & (SDL_KMOD_SHIFT | SDL_KMOD_CAPS))
             {
                 if(sym < lengthof(ShiftNames) && ShiftNames[sym])
                     LastASCII = ShiftNames[sym];
@@ -528,16 +551,16 @@ static void processEvent(SDL_Event *event)
             break;
 		}
 
-        case SDL_KEYUP:
+        case SDL_EVENT_KEY_UP:
         {
-            int key = event->key.keysym.sym;
+            int key = event->key.key;
             if(key == SDLK_KP_ENTER) key = SDLK_RETURN;
             else if(key == SDLK_RSHIFT) key = SDLK_LSHIFT;
             else if(key == SDLK_RALT) key = SDLK_LALT;
             else if(key == SDLK_RCTRL) key = SDLK_LCTRL;
             else
             {
-                if((SDL_GetModState() & KMOD_NUM) == 0)
+                if((SDL_GetModState() & SDL_KMOD_NUM) == 0)
                 {
                     switch(key)
                     {
@@ -553,18 +576,20 @@ static void processEvent(SDL_Event *event)
             break;
         }
 
-        case SDL_MOUSEBUTTONDOWN:
-        case SDL_MOUSEBUTTONUP:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
             if (MousePresent && window_focused)
             {
                 I_HandleMouseEvent(event);
             }
             break;
 
-        case SDL_WINDOWEVENT:
-            if (event->window.windowID == SDL_GetWindowID(window))
+        default:
+            if (event->type >= SDL_EVENT_WINDOW_FIRST &&
+                event->type <= SDL_EVENT_WINDOW_LAST &&
+                event->window.windowID == SDL_GetWindowID(window))
             {
-                HandleWindowEvent(&event->window);
+                HandleWindowEvent(event);
             }
             break;
     }
@@ -582,7 +607,7 @@ void IN_WaitAndProcessEvents()
 
     // [FG] fake key release event
     if (mwheelsym)
-        mwheelkey(SDL_KEYUP);
+        mwheelkey(SDL_EVENT_KEY_UP);
 }
 
 void IN_ProcessEvents()
@@ -596,7 +621,7 @@ void IN_ProcessEvents()
 
     // [FG] fake key release event
     if (mwheelsym)
-        mwheelkey(SDL_KEYUP);
+        mwheelkey(SDL_EVENT_KEY_UP);
 }
 
 
@@ -613,19 +638,22 @@ IN_Startup(void)
 
     IN_ClearKeysDown();
 
-    if(param_joystickindex >= 0 && param_joystickindex < SDL_NumJoysticks())
+    int numJoysticks = 0;
+    SDL_JoystickID *const joysticks = SDL_GetJoysticks(&numJoysticks);
+    if(joysticks && param_joystickindex >= 0 && param_joystickindex < numJoysticks)
     {
-        Joystick = SDL_JoystickOpen(param_joystickindex);
+        Joystick = SDL_OpenJoystick(joysticks[param_joystickindex]);
         if(Joystick)
         {
-            JoyNumButtons = SDL_JoystickNumButtons(Joystick);
+            JoyNumButtons = SDL_GetNumJoystickButtons(Joystick);
             if(JoyNumButtons > 32) JoyNumButtons = 32;      // only up to 32 buttons are supported
-            JoyNumHats = SDL_JoystickNumHats(Joystick);
+            JoyNumHats = SDL_GetNumJoystickHats(Joystick);
             if(param_joystickhat < -1 || param_joystickhat >= JoyNumHats)
                 Quit("The joystickhat param must be between 0 and %i!", JoyNumHats - 1);
         }
-        SDL_JoystickEventState(SDL_ENABLE);
+        SDL_SetJoystickEventsEnabled(true);
     }
+    SDL_free(joysticks);
 
     IN_UpdateGrab();
 
@@ -648,7 +676,7 @@ IN_Shutdown(void)
 
     if(Joystick)
     {
-        SDL_JoystickClose(Joystick);
+        SDL_CloseJoystick(Joystick);
     }
 
 	IN_Started = false;

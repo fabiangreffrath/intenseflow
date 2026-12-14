@@ -72,7 +72,16 @@ CASSERT(lengthof(sodpal) == 256)
 
 void	VL_Shutdown (void)
 {
-	//VL_SetTextMode ();
+	SDL_DestroySurface(screenBuffer);
+	SDL_DestroySurface(screen);
+	screenBuffer = screen = curSurface = NULL;
+
+	SDL_DestroyTexture(texture);
+	SDL_DestroyRenderer(renderer);
+	SDL_DestroyWindow(window);
+	texture = NULL;
+	renderer = NULL;
+	window = NULL;
 }
 
 
@@ -93,11 +102,9 @@ void	VL_SetVGAPlaneMode (void)
 
     // [FG] create rendering window
 
-    window = SDL_CreateWindow(title,
-                              SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                              screenWidth, screenHeight,
-                              SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE |
-                              (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+    window = SDL_CreateWindow(title, screenWidth, screenHeight,
+                              SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE |
+                              (fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
     if (!window)
     {
         printf("Unable to create %ux%u window: %s\n",
@@ -108,14 +115,18 @@ void	VL_SetVGAPlaneMode (void)
     actualHeight = aspect ? (6 * screenHeight / 5) : screenHeight;
     SDL_SetWindowMinimumSize(window, screenWidth, actualHeight);
 
-    int pixel_format = SDL_GetWindowPixelFormat(window);
+    const SDL_PixelFormat pixel_format = SDL_GetWindowPixelFormat(window);
 
     // [FG] create renderer
 
-    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC);
+    renderer = SDL_CreateRenderer(window, NULL);
     if (!renderer)
     {
-        renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+        renderer = SDL_CreateRenderer(window, "software");
+    }
+    else
+    {
+        SDL_SetRenderVSync(renderer, 1);
     }
     if (!renderer)
     {
@@ -124,11 +135,11 @@ void	VL_SetVGAPlaneMode (void)
         exit(1);
     }
     // [FG] aspect ratio correction
-    SDL_RenderSetLogicalSize(renderer, screenWidth, actualHeight);
+    SDL_SetRenderLogicalPresentation(renderer, screenWidth, actualHeight,
+                                     SDL_LOGICAL_PRESENTATION_LETTERBOX);
 
     // [FG] create texture
 
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
     texture = SDL_CreateTexture(renderer,
                                 pixel_format,
                                 SDL_TEXTUREACCESS_STREAMING,
@@ -139,31 +150,27 @@ void	VL_SetVGAPlaneMode (void)
                SDL_GetError());
         exit(1);
     }
+    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
 
    // [FG] create intermediate RGBA frame buffer
 
-    unsigned int rmask, gmask, bmask, amask;
-    SDL_PixelFormatEnumToMasks(pixel_format, &screenBits,
-                               &rmask, &gmask, &bmask, &amask);
+    screenBits = SDL_BITSPERPIXEL(pixel_format);
 
-    screen = SDL_CreateRGBSurface(0,
-                                  screenWidth, screenHeight, screenBits,
-                                  rmask, gmask, bmask, amask);
+    screen = SDL_CreateSurface(screenWidth, screenHeight, pixel_format);
     if (!screen)
     {
         printf("Unable to set %ux%ux%i screen surface: %s\n",
                screenWidth, screenHeight, screenBits, SDL_GetError());
         exit(1);
     }
-    SDL_FillRect(screen, NULL, 0);
+    SDL_FillSurfaceRect(screen, NULL, 0);
 
     memcpy(curpal, gamepal, sizeof(SDL_Color) * 256);
 
     // [FG] create paletted frame buffer
 
-    screenBuffer = SDL_CreateRGBSurface(0,
-                                        screenWidth, screenHeight, 8,
-                                        0, 0, 0, 0);
+    screenBuffer = SDL_CreateSurface(screenWidth, screenHeight,
+                                     SDL_PIXELFORMAT_INDEX8);
     if (!screenBuffer)
     {
         printf("Unable to create screen buffer surface: %s\n",
@@ -171,20 +178,20 @@ void	VL_SetVGAPlaneMode (void)
         exit(1);
     }
 
-    SDL_Palette *sdlpal = SDL_AllocPalette(256);
-    if (!sdlpal || SDL_SetPaletteColors(sdlpal, gamepal, 0, 256) < 0)
+    SDL_Palette *sdlpal = SDL_CreatePalette(256);
+    if (!sdlpal || !SDL_SetPaletteColors(sdlpal, gamepal, 0, 256))
     {
         printf("Unable to set palette colors: %s\n",
                SDL_GetError());
         exit(1);
     }
-    if (SDL_SetSurfacePalette(screenBuffer, sdlpal) < 0)
+    if (!SDL_SetSurfacePalette(screenBuffer, sdlpal))
     {
         printf("Unable to set surface palette: %s\n",
                SDL_GetError());
         exit(1);
     }
-    SDL_FreePalette(sdlpal);
+    SDL_DestroyPalette(sdlpal);
 
     screenPitch = screen->pitch;
     bufferPitch = screenBuffer->pitch;
@@ -276,7 +283,6 @@ void VL_GetColor	(int color, int *red, int *green, int *blue)
  =================
  =
  = VL_Flip
- = For SDL2
  =
  =================
  */
@@ -287,7 +293,7 @@ void VL_Flip()
    SDL_UpdateTexture(texture, NULL, screen->pixels, screen->pitch);
 
    SDL_RenderClear(renderer);
-   SDL_RenderCopy(renderer, texture, NULL, NULL);
+   SDL_RenderTexture(renderer, texture, NULL, NULL);
    SDL_RenderPresent(renderer);
 }
 
@@ -305,10 +311,10 @@ void VL_SetPalette (SDL_Color *palette, bool forceupdate)
 {
     memcpy(curpal, palette, sizeof(SDL_Color) * 256);
 
-    SDL_Palette *pal = SDL_AllocPalette(256);
+    SDL_Palette *pal = SDL_CreatePalette(256);
     SDL_SetPaletteColors(pal, curpal, 0, 256);
     SDL_SetSurfacePalette(curSurface, pal);
-    SDL_FreePalette(pal);
+    SDL_DestroyPalette(pal);
 
     if(forceupdate)
     {
@@ -446,7 +452,7 @@ byte *VL_LockSurface(SDL_Surface *surface)
 {
     if(SDL_MUSTLOCK(surface))
     {
-        if(SDL_LockSurface(surface) < 0)
+        if(!SDL_LockSurface(surface))
             return NULL;
     }
     return (byte *) surface->pixels;

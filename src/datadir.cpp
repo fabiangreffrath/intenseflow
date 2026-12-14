@@ -243,11 +243,10 @@ void BuildDataDirList (void)
 
 #ifdef _WIN32
     // On Windows the directory of the executable is a natural place as well.
-    char *const base = SDL_GetBasePath();
+    const char *const base = SDL_GetBasePath();
     if (base != NULL)
     {
         adddir(base);
-        SDL_free(base);
     }
 #else
     addxdgdirs();
@@ -352,12 +351,10 @@ static char *defaultconfigdir (void)
     char *sdlpath = NULL;
 
 #ifdef _WIN32
-    char *const base = SDL_GetBasePath();
+    const char *const base = SDL_GetBasePath();
 
     if (base != NULL && dirwritable(base))
-        sdlpath = base;
-    else
-        SDL_free(base);
+        sdlpath = SDL_strdup(base);
 #endif
 
     if (sdlpath == NULL)
