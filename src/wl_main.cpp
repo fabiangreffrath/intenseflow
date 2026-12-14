@@ -723,7 +723,7 @@ void ShutdownId (void)
     VW_Shutdown ();
     CA_Shutdown ();
 
-    // Quit SDL here, because an atexit handler would run after the GL driver is gone.
+    // Quit SDL while the GL driver is still alive.
     SDL_Quit();
 }
 
@@ -1254,7 +1254,6 @@ static void InitGame()
         printf("Unable to init SDL: %s\n", SDL_GetError());
         exit(1);
     }
-    atexit(SDL_Quit);
 
     int numJoysticks = 0;
     SDL_free(SDL_GetJoysticks(&numJoysticks));
