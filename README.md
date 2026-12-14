@@ -2,7 +2,7 @@
 
 [![Intenseflow Icon](https://raw.githubusercontent.com/fabiangreffrath/intenseflow/master/dist/intenseflow.png)](https://github.com/fabiangreffrath/intenseflow)
 
-Intenseflow is an open-source source port of id Software's classic first-person shooters Wolfenstein 3D and Spear of Destiny to the cross-platform multimedia library [Simple DirectMedia Layer](https://www.libsdl.org) (SDL2). It is meant to keep the original feel while taking advantage of some improvements mentioned in the list below.
+Intenseflow is an open-source source port of id Software's classic first-person shooters Wolfenstein 3D and Spear of Destiny to the cross-platform multimedia library [Simple DirectMedia Layer](https://www.libsdl.org) (SDL3). It is meant to keep the original feel while taking advantage of some improvements mentioned in the list below.
 
 Intenseflow is the successor of Wolf4SDL, which was written by Moritz "Ripper" Kroll. It was renamed because the code base has changed a lot since the last Wolf4SDL release. The name is an anagram of "Wolfenstein".
 
@@ -47,7 +47,7 @@ On Windows, the directory of the executable is searched instead of 2. and 3.
 
 A game is only used if its data files are complete. If several games are found, the first one in this order is started: `wl6`, `sod`, `wl3`, `wl1`, `sdm`. Use the `--game` option to choose another one. The same happens if the name of the executable ends with a dash and the name of a game, for example when it is started through a symbolic link called `intenseflow-sod`.
 
-On Windows, the SDL2 DLL must be available next to the executable.
+On Windows, the SDL3 DLL must be available next to the executable.
 
 The configuration file `intenseflow.cfg` is the same for all games. It is stored together with the saved games in the user data directory of SDL on Linux like systems (`$XDG_DATA_HOME/intenseflow`, default `$HOME/.local/share/intenseflow`) and in the directory of the executable on Windows, or in the user data directory of SDL there if the executable is in a directory that is not writable. The names of the saved games carry the extension of the game that is played. The location can be changed with the `--configdir` option.
 
@@ -94,7 +94,7 @@ A manual page is installed as `intenseflow(6)`.
 
 ## Building
 
-Intenseflow is built with CMake (version 3.13 or newer). It needs a C and a C++ compiler and the development files of SDL2, which CMake finds through its CMake config file. With vcpkg, `vcpkg.json` lists the dependencies.
+Intenseflow is built with CMake (version 3.13 or newer). It needs a C and a C++ compiler and the development files of SDL3, which CMake finds through its CMake config file. With vcpkg, `vcpkg.json` lists the dependencies.
 
 ```sh
 cmake -B build

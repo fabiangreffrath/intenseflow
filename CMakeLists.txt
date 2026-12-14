@@ -173,11 +173,10 @@ endif()
 
 # --- Dependencies ----------------------------------------------------------
 
-find_package(SDL2 REQUIRED CONFIG)
+find_package(SDL3 REQUIRED CONFIG)
 
 target_link_libraries(intenseflow PRIVATE
-    $<TARGET_NAME_IF_EXISTS:SDL2::SDL2main>
-    $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,SDL2::SDL2-static>
+    $<IF:$<TARGET_EXISTS:SDL3::SDL3>,SDL3::SDL3,SDL3::SDL3-static>
 )
 
 # --- Installation ----------------------------------------------------------

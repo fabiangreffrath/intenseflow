@@ -9,7 +9,7 @@
 
 #include "wl_def.h"
 #include "wl_atmos.h"
-#include <SDL_syswm.h>
+#include <SDL3/SDL_main.h>
 
 
 /*
@@ -1246,14 +1246,15 @@ static void InitGame()
     boolean didjukebox=false;
 
     // initialize SDL
-    if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK) < 0)
+    if(!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK))
     {
         printf("Unable to init SDL: %s\n", SDL_GetError());
         exit(1);
     }
     atexit(SDL_Quit);
 
-    int numJoysticks = SDL_NumJoysticks();
+    int numJoysticks = 0;
+    SDL_free(SDL_GetJoysticks(&numJoysticks));
     if(param_joystickindex && (param_joystickindex < -1 || param_joystickindex >= numJoysticks))
     {
         if(!numJoysticks)
@@ -1268,12 +1269,10 @@ static void InitGame()
 #if defined _WIN32
     if(!fullscreen)
     {
-        struct SDL_SysWMinfo wmInfo;
-        SDL_VERSION(&wmInfo.version);
-
-        if(SDL_GetWindowWMInfo(window,&wmInfo) != -1)
+        HWND hwndSDL = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+                                                    SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+        if(hwndSDL)
         {
-            HWND hwndSDL = wmInfo.info.win.window;
             DWORD style = GetWindowLong(hwndSDL, GWL_STYLE) & ~WS_SYSMENU;
             SetWindowLong(hwndSDL, GWL_STYLE, style);
             SetWindowPos(hwndSDL, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
