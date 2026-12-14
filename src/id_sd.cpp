@@ -268,8 +268,8 @@ static void SDL_PCMixCallback(void *udata, Uint8 *stream, int len)
 
         // Use the same value for the left and right channels.
 
-        *leftptr += this_value;
-        *rightptr += this_value;
+        *leftptr = SDL_clamp(*leftptr + this_value, SDL_MIN_SINT16, SDL_MAX_SINT16);
+        *rightptr = SDL_clamp(*rightptr + this_value, SDL_MIN_SINT16, SDL_MAX_SINT16);
 
         leftptr += 2;
         rightptr += 2;
@@ -384,7 +384,7 @@ void SD_PrepareSound(int which)
 int SD_PlayDigitized(word which,int leftpos,int rightpos)
 {
     if (!DigiMode)
-        return 0;
+        return -1;
 
     if (which >= NumDigi)
         Quit("SD_PlayDigitized: bad sound number %i", which);
@@ -405,7 +405,7 @@ int SD_PlayDigitized(word which,int leftpos,int rightpos)
     {
         SDL_UnlockMutex(audioMutex);
         printf("SoundChunks[%i] is NULL!\n", which);
-        return 0;
+        return -1;
     }
 
     ch->chunk = sample;

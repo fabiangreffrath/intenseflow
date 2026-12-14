@@ -274,7 +274,6 @@ void VL_GetColor	(int color, int *red, int *green, int *blue)
  =================
  =
  = VL_Flip
- = For SDL2
  =
  =================
  */
