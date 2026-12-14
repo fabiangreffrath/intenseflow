@@ -59,7 +59,7 @@ void inline VL_Bar      (int x, int y, int width, int height, int color)
 }
 void inline VL_ClearScreen(int color)
 {
-    SDL_FillRect(curSurface, NULL, color);
+    SDL_FillSurfaceRect(curSurface, NULL, color);
 }
 
 void VL_MungePic                (byte *source, unsigned width, unsigned height);
