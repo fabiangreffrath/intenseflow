@@ -197,6 +197,8 @@ if(WIN32)
         install(TARGETS intenseflow RUNTIME DESTINATION .)
     endif()
     install(FILES README.md DESTINATION .)
+    install(FILES license-gpl.txt DESTINATION .)
+    install(FILES license-id.txt DESTINATION .)
 else()
     install(TARGETS intenseflow
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
@@ -207,6 +209,8 @@ else()
     install(FILES dist/io.github.fabiangreffrath.intenseflow.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
     install(FILES dist/intenseflow.6 DESTINATION ${CMAKE_INSTALL_MANDIR}/man6)
     install(FILES README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+    install(FILES license-gpl.txt DESTINATION ${CMAKE_INSTALL_DOCDIR})
+    install(FILES license-id.txt DESTINATION ${CMAKE_INSTALL_DOCDIR})
 endif()
 
 # --- Packaging -------------------------------------------------------------
