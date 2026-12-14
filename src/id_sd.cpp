@@ -32,9 +32,6 @@
 
 #define ORIGSAMPLERATE 7042
 
-static Uint16 mix_format;
-static int mix_channels;
-
 typedef struct
 {
     uint32_t startpage;
@@ -61,10 +58,10 @@ typedef struct
 static digichunk SoundChunks[STARTMUSIC - STARTDIGISOUNDS] = {{0}};
 static digichannel digichannels[NUM_DIGI_CHANNELS];
 static Uint32 playcounter;
-static SDL_AudioDeviceID audiodev;
+static SDL_AudioStream *audiostream;
 
 // [DenisBelmondo] backport ecwolf/k1n9_duk3 fixes
-SDL_mutex *audioMutex;
+SDL_Mutex *audioMutex;
 
 globalsoundpos channelSoundPos[NUM_DIGI_CHANNELS];
 
@@ -359,8 +356,6 @@ void SD_SetPosition(int channel, int leftpos, int rightpos)
 
 void SD_PrepareSound(int which)
 {
-    SDL_AudioCVT cvt;
-
     if(DigiList == NULL)
         Quit("SD_PrepareSound(%i): DigiList not initialized!\n", which);
 
@@ -371,28 +366,19 @@ void SD_PrepareSound(int which)
     if(origsamples + size >= PM_GetEnd())
         Quit("SD_PrepareSound(%i): Sound reaches out of page file!\n", which);
 
-    if (SDL_BuildAudioCVT(&cvt,
-                          AUDIO_U8, 1, ORIGSAMPLERATE,
-                          mix_format, mix_channels, param_samplerate) < 0)
-    {
-      Quit("SDL_BuildAudioCVT: %s\n", SDL_GetError());
-    }
+    const SDL_AudioSpec srcspec = {SDL_AUDIO_U8, 1, ORIGSAMPLERATE};
+    const SDL_AudioSpec dstspec = {SDL_AUDIO_S16, 2, param_samplerate};
+    Uint8 *buf;
+    int len;
 
-    cvt.len = size;
-    cvt.buf = (Uint8 *)malloc(cvt.len * cvt.len_mult);
-    // [FG] clear buffer (cvt.len * cvt.len_mult >= cvt.len_cvt)
-    memset(cvt.buf, 0, cvt.len * cvt.len_mult);
-    memcpy(cvt.buf, origsamples, cvt.len);
-
-    if (SDL_ConvertAudio(&cvt) < 0)
+    if (!SDL_ConvertAudioSamples(&srcspec, origsamples, size, &dstspec, &buf, &len))
     {
-      free(cvt.buf);
-      Quit("SDL_ConvertAudio: %s\n", SDL_GetError());
+      Quit("SDL_ConvertAudioSamples: %s\n", SDL_GetError());
     }
 
     digichunk *const chunk = &SoundChunks[which];
-    chunk->abuf = cvt.buf;
-    chunk->alen = cvt.len_cvt;
+    chunk->abuf = buf;
+    chunk->alen = len;
 }
 
 int SD_PlayDigitized(word which,int leftpos,int rightpos)
@@ -858,13 +844,25 @@ static void MixDigiChannels(Sint16 *const out, const int frames)
     SDL_UnlockMutex(audioMutex);
 }
 
-// Renders OPL music, digitized sounds and the PC speaker into one stream.
-static void SDLCALL MixAudio(void *udata, Uint8 *stream, int len)
+// Renders OPL music, digitized sounds and the PC speaker into the audio stream.
+static void SDLCALL MixAudio(void *udata, SDL_AudioStream *stream,
+                             int additional_amount, int total_amount)
 {
-    memset(stream, 0, len);
-    SDL_IMFMusicPlayer(udata, stream, len);
-    MixDigiChannels((Sint16 *)(void *)stream, len / 4);
-    SDL_PCMixCallback(udata, stream, len);
+    Uint8 buf[4096];
+
+    // Amounts are in bytes, and a frame is 16-bit stereo.
+    while (additional_amount >= 4)
+    {
+        const int len = SDL_min(additional_amount, (int)sizeof(buf)) & ~3;
+
+        memset(buf, 0, len);
+        SDL_IMFMusicPlayer(udata, buf, len);
+        MixDigiChannels((Sint16 *)(void *)buf, len / 4);
+        SDL_PCMixCallback(udata, buf, len);
+        SDL_PutAudioStreamData(stream, buf, len);
+
+        additional_amount -= len;
+    }
 }
 
 static int GetSliceSize(void)
@@ -912,25 +910,19 @@ SD_Startup(void)
         return;
     }
 
-    SDL_AudioSpec want, have;
-    SDL_zero(want);
-    want.freq = param_samplerate;
-    want.format = AUDIO_S16SYS;
-    want.channels = 2;
-    want.samples = GetSliceSize();
-    want.callback = MixAudio;
+    char slicesize[16];
+    snprintf(slicesize, sizeof(slicesize), "%d", GetSliceSize());
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, slicesize);
 
-    audiodev = SDL_OpenAudioDevice(NULL, 0, &want, &have,
-                                   SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
-    if (!audiodev)
+    const SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, param_samplerate};
+
+    audiostream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+                                            &spec, MixAudio, NULL);
+    if (!audiostream)
     {
         printf("Unable to open audio: %s\n", SDL_GetError());
         return;
     }
-
-    param_samplerate = have.freq;
-    mix_format = have.format;
-    mix_channels = have.channels;
 
     // Init music
 
@@ -948,7 +940,7 @@ SD_Startup(void)
 
     SDL_SetupDigi();
 
-    SDL_PauseAudioDevice(audiodev, 0);
+    SDL_ResumeAudioStreamDevice(audiostream);
 
     SD_Started = true;
 }
@@ -968,10 +960,10 @@ SD_Shutdown(void)
     SD_MusicOff();
     SD_StopSound();
 
-    if (audiodev)
+    if (audiostream)
     {
-        SDL_CloseAudioDevice(audiodev);
-        audiodev = 0;
+        SDL_DestroyAudioStream(audiostream);
+        audiostream = NULL;
     }
 
     // [DenisBelmondo] backport ecwolf/k1n9_duk3 fixes
@@ -983,7 +975,7 @@ SD_Shutdown(void)
 
     for(int i = 0; i < STARTMUSIC - STARTDIGISOUNDS; i++)
     {
-        if (SoundChunks[i].abuf) free(SoundChunks[i].abuf);
+        if (SoundChunks[i].abuf) SDL_free(SoundChunks[i].abuf);
         memset(&SoundChunks[i], 0, sizeof(SoundChunks[i]));
     }
 
