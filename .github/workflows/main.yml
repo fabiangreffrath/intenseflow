@@ -123,7 +123,7 @@ jobs:
           cpack
 
       - name: Upload Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: ${{ matrix.config.name == 'MSVC x64' }}
         with:
           name: intenseflow-${{ github.sha }}-win64
